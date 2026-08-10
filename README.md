@@ -143,7 +143,7 @@ Planned for future versions, not yet implemented:
 ## Author
 
 **Nathaniel Coronacion**
-BS Computer Science, STI College Bacoor (2026)
+
 Software Developer — Imus, Cavite, Philippines
 
 Built as part of an independent product initiative to bring practical, offline-first point-of-sale tooling to small Filipino retail businesses.
