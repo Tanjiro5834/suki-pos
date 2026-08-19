@@ -46,5 +46,5 @@ public class Customer {
     public void setBalance(double balance) { this.balance = balance; }
 
     @Override
-    public String toString() { return name; }
+    public String toString(){ return name + (balance > 0 ? String.format(" — ₱%.2f", balance) : ""); }
 }

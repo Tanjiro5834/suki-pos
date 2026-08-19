@@ -5,10 +5,14 @@ import javax.swing.table.DefaultTableModel;
 
 import dao.CustomerDAO;
 import model.CartItem;
+import model.Customer;
 import model.Product;
+import model.Sale;
 import service.POSService;
 
 import java.awt.*;
+import java.sql.SQLException;
+import java.util.List;
 
 public class POSPanel extends JPanel {
     private final POSService posService = new POSService();
@@ -24,7 +28,6 @@ public class POSPanel extends JPanel {
     private final JLabel totalLabel = new JLabel("₱0.00", SwingConstants.RIGHT);
 
     public POSPanel() {
-        System.out.println(">>> POSPanel constructor running");
         setLayout(new BorderLayout(10, 10));
         setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
 
@@ -34,7 +37,7 @@ public class POSPanel extends JPanel {
         add(new JScrollPane(cartTable), BorderLayout.CENTER);
         add(buildCheckoutBar(), BorderLayout.SOUTH);
 
-        refreshCartTable(); // starts empty, but keeps state consistent from launch
+        refreshCartTable();
     }
 
     private JPanel buildScanBar() {
@@ -62,10 +65,15 @@ public class POSPanel extends JPanel {
         totalPanel.add(totalLabel, BorderLayout.EAST);
 
         JButton removeBtn = new JButton("Remove Selected");
+        removeBtn.addActionListener(e -> handleRemoveSelected());
+
         JButton cashBtn = new JButton("Checkout — CASH");
         cashBtn.setFont(cashBtn.getFont().deriveFont(Font.BOLD, 14f));
+        cashBtn.addActionListener(e -> handleCheckout("CASH"));
+
         JButton utangBtn = new JButton("Checkout — UTANG");
         utangBtn.setFont(utangBtn.getFont().deriveFont(Font.BOLD, 14f));
+        utangBtn.addActionListener(e -> handleCheckout("UTANG"));
 
         JPanel buttonRow = new JPanel(new GridLayout(1, 3, 8, 0));
         buttonRow.add(removeBtn);
@@ -94,15 +102,21 @@ public class POSPanel extends JPanel {
         String code = barcodeField.getText().trim();
         if (code.isEmpty()) return;
 
-        Product product = posService.findByBarcode(code);
-        if (product == null) {
-            JOptionPane.showMessageDialog(this, "Product not found: " + code,
-                    "Not Found", JOptionPane.WARNING_MESSAGE);
-        } else {
-            promptQtyAndAdd(product);
+        try {
+            Product product = posService.findByBarcode(code);
+            if (product == null) {
+                JOptionPane.showMessageDialog(this, "Product not found: " + code,
+                        "Not Found", JOptionPane.WARNING_MESSAGE);
+            } else {
+                promptQtyAndAdd(product);
+            }
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(this, "Database error: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        } finally {
+            barcodeField.setText("");
+            barcodeField.requestFocus();
         }
-        barcodeField.setText("");
-        barcodeField.requestFocus();
     }
 
     private void promptQtyAndAdd(Product product) {
@@ -118,6 +132,59 @@ public class POSPanel extends JPanel {
             JOptionPane.showMessageDialog(this, "Invalid quantity", "Error", JOptionPane.ERROR_MESSAGE);
         } catch (IllegalStateException | IllegalArgumentException e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Cannot Add", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    private void handleRemoveSelected() {
+        int row = cartTable.getSelectedRow();
+        if (row == -1) return;
+        posService.removeFromCart(row);
+        refreshCartTable();
+    }
+
+    private void handleCheckout(String paymentType) {
+        if (posService.getCart().isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Cart is empty", "Cannot Checkout", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        Long customerId = null;
+        if ("UTANG".equals(paymentType)) {
+            customerId = promptForCustomer();
+            if (customerId == null) return; // cancelled
+        }
+
+        try {
+            Sale sale = posService.checkout(paymentType, customerId);
+            JOptionPane.showMessageDialog(this,
+                    "Sale #" + sale.getId() + " complete — ₱" + String.format("%.2f", sale.getTotalAmount()),
+                    "Success", JOptionPane.INFORMATION_MESSAGE);
+            refreshCartTable();
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(this, "Checkout failed: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            JOptionPane.showMessageDialog(this, e.getMessage(), "Invalid", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    private Long promptForCustomer() {
+        try {
+            List<Customer> customers = customerDAO.findAllWithBalance();
+            if (customers.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "No customers found — add one in the Utang tab first.",
+                        "No Customers", JOptionPane.WARNING_MESSAGE);
+                return null;
+            }
+            Customer selected = (Customer) JOptionPane.showInputDialog(this,
+                    "Select customer:", "Utang Sale",
+                    JOptionPane.PLAIN_MESSAGE, null,
+                    customers.toArray(), customers.get(0));
+            return selected != null ? selected.getId() : null;
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(this, "Database error: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+            return null;
         }
     }
 }

@@ -1,40 +1,183 @@
-/*
- * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
- * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
- */
 package view;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
+
+import dao.ProductDAO;
+import model.Product;
+
 import java.awt.*;
- 
+import java.sql.SQLException;
+import java.util.List;
+
 public class InventoryPanel extends JPanel {
- 
+
+    private final ProductDAO productDAO = new ProductDAO();
+    private final DefaultTableModel model = new DefaultTableModel(
+            new Object[]{"ID", "Barcode", "Name", "Unit", "Cost", "Price", "Stock", "Low Stock?"}, 0) {
+        @Override public boolean isCellEditable(int row, int col) { return false; }
+    };
+    private final JTable table = new JTable(model);
+
     public InventoryPanel() {
         setLayout(new BorderLayout(10, 10));
         setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
- 
+
+        JButton addBtn = new JButton("Add Product");
+        addBtn.addActionListener(e -> handleAddProduct());
+
+        JButton editBtn = new JButton("Edit Selected");
+        editBtn.addActionListener(e -> handleEditSelected());
+
+        JButton restockBtn = new JButton("Restock Selected");
+        restockBtn.addActionListener(e -> handleRestockSelected());
+
         JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        buttonRow.add(new JButton("Add Product"));
-        buttonRow.add(new JButton("Edit Selected"));
-        buttonRow.add(new JButton("Restock Selected"));
- 
-        add(buttonRow, BorderLayout.NORTH);
-        add(buildTable(), BorderLayout.CENTER);
-    }
- 
-    private JScrollPane buildTable() {
-        DefaultTableModel model = new DefaultTableModel(
-                new Object[]{"ID", "Barcode", "Name", "Unit", "Cost", "Price", "Stock", "Low Stock?"}, 0) {
-            @Override public boolean isCellEditable(int row, int col) { return false; }
-        };
-        model.addRow(new Object[]{1, "4801981123456", "Coke 1.5L", "pc", "₱55.00", "₱75.00", 24, ""});
-        model.addRow(new Object[]{2, "4800016151234", "Lucky Me Pancit Canton", "pc", "₱10.00", "₱15.00", 3, "⚠ LOW"});
-        model.addRow(new Object[]{3, "4809012345678", "Piattos 85g", "pc", "₱25.00", "₱35.00", 12, ""});
-        model.addRow(new Object[]{4, "", "Rice (Sinandomeng)", "kg", "₱48.00", "₱55.00", 1, "⚠ LOW"});
- 
-        JTable table = new JTable(model);
+        buttonRow.add(addBtn);
+        buttonRow.add(editBtn);
+        buttonRow.add(restockBtn);
+
         table.setRowHeight(26);
-        return new JScrollPane(table);
+
+        add(buttonRow, BorderLayout.NORTH);
+        add(new JScrollPane(table), BorderLayout.CENTER);
+
+        refresh();
+    }
+
+    /** Reloads the table from the database. Call after any add/edit/restock. */
+    public void refresh() {
+        model.setRowCount(0);
+        try {
+            List<Product> products = productDAO.findAllActive();
+            for (Product p : products) {
+                boolean low = p.getStockQty() <= p.getLowStockThreshold();
+                model.addRow(new Object[]{
+                        p.getId(),
+                        p.getBarcode(),
+                        p.getName(),
+                        p.getUnit(),
+                        String.format("₱%.2f", p.getCostPrice()),
+                        String.format("₱%.2f", p.getSellPrice()),
+                        p.getStockQty(),
+                        low ? "⚠ LOW" : ""
+                });
+            }
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(this, "Failed to load products: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void handleAddProduct() {
+        JTextField barcodeF = new JTextField();
+        JTextField nameF = new JTextField();
+        JTextField unitF = new JTextField("pc");
+        JTextField costF = new JTextField("0.00");
+        JTextField priceF = new JTextField("0.00");
+        JTextField stockF = new JTextField("0");
+        JTextField thresholdF = new JTextField("5");
+
+        JPanel form = new JPanel(new GridLayout(0, 2, 5, 5));
+        form.add(new JLabel("Barcode:")); form.add(barcodeF);
+        form.add(new JLabel("Name:")); form.add(nameF);
+        form.add(new JLabel("Unit:")); form.add(unitF);
+        form.add(new JLabel("Cost Price:")); form.add(costF);
+        form.add(new JLabel("Sell Price:")); form.add(priceF);
+        form.add(new JLabel("Stock Qty:")); form.add(stockF);
+        form.add(new JLabel("Low Stock Threshold:")); form.add(thresholdF);
+
+        int result = JOptionPane.showConfirmDialog(this, form, "Add Product",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (result != JOptionPane.OK_OPTION) return;
+
+        if (nameF.getText().trim().isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Name is required", "Invalid", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        try {
+            Product p = new Product(
+                    null,
+                    barcodeF.getText().trim(),
+                    nameF.getText().trim(),
+                    unitF.getText().trim(),
+                    Double.parseDouble(costF.getText().trim()),
+                    Double.parseDouble(priceF.getText().trim()),
+                    Integer.parseInt(stockF.getText().trim()),
+                    Integer.parseInt(thresholdF.getText().trim()),
+                    null,
+                    true
+            );
+            productDAO.save(p);
+            refresh();
+        } catch (NumberFormatException e) {
+            JOptionPane.showMessageDialog(this, "Cost, price, stock, and threshold must be numbers",
+                    "Invalid", JOptionPane.WARNING_MESSAGE);
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(this, "Failed to save product: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void handleEditSelected() {
+        int row = table.getSelectedRow();
+        if (row == -1) {
+            JOptionPane.showMessageDialog(this, "Select a product first", "No Selection", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        Long id = ((Number) model.getValueAt(row, 0)).longValue();
+        String currentName = (String) model.getValueAt(row, 2);
+
+        String newPriceStr = JOptionPane.showInputDialog(this,
+                "New sell price for " + currentName + ":");
+        if (newPriceStr == null) return;
+
+        try {
+            Product p = productDAO.findByBarcode((String) model.getValueAt(row, 1));
+            if (p == null) {
+                JOptionPane.showMessageDialog(this, "Product not found", "Error", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            p.setId(id);
+            p.setSellPrice(Double.parseDouble(newPriceStr.trim()));
+            productDAO.update(p);
+            refresh();
+        } catch (NumberFormatException e) {
+            JOptionPane.showMessageDialog(this, "Price must be a number", "Invalid", JOptionPane.WARNING_MESSAGE);
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(this, "Failed to update product: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void handleRestockSelected() {
+        int row = table.getSelectedRow();
+        if (row == -1) {
+            JOptionPane.showMessageDialog(this, "Select a product first", "No Selection", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        Long id = ((Number) model.getValueAt(row, 0)).longValue();
+        String name = (String) model.getValueAt(row, 2);
+
+        String qtyStr = JOptionPane.showInputDialog(this, "Restock qty for " + name + ":", "0");
+        if (qtyStr == null) return;
+
+        try {
+            int qty = Integer.parseInt(qtyStr.trim());
+            if (qty <= 0) {
+                JOptionPane.showMessageDialog(this, "Qty must be positive", "Invalid", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            productDAO.restock(id, qty);
+            refresh();
+        } catch (NumberFormatException e) {
+            JOptionPane.showMessageDialog(this, "Qty must be a number", "Invalid", JOptionPane.WARNING_MESSAGE);
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(this, "Failed to restock: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        }
     }
 }
