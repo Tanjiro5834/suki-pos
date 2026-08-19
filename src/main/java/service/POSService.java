@@ -5,6 +5,7 @@ import model.CartItem;
 import model.Product;
 import model.Sale;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -17,7 +18,7 @@ public class POSService {
         return cart;
     }
 
-    public Product findByBarcode(String barcode){
+    public Product findByBarcode(String barcode) throws SQLException {
         return productDAO.findByBarcode(barcode);
     }
 
@@ -45,7 +46,7 @@ public class POSService {
         return total;
     }
 
-    public Sale checkout(String paymentType, Long customerId) {
+    public Sale checkout(String paymentType, Long customerId) throws SQLException {
         if (cart.isEmpty()) {
             throw new IllegalStateException("Cart is empty");
         }
@@ -54,9 +55,6 @@ public class POSService {
         }
 
         Sale sale = saleDAO.checkout(cart, paymentType, customerId);
-        if (sale == null) {
-            throw new RuntimeException("Checkout failed — check stock levels and try again");
-        }
         cart.clear();
         return sale;
     }

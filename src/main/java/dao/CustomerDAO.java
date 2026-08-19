@@ -6,27 +6,25 @@ import util.DBUtil;
 import model.Customer;
 
 public class CustomerDAO {
-    public Long save(Customer c){
+    public Long save(Customer c) throws SQLException {
         String sql = "INSERT INTO customer (name, contact) VALUES (?, ?)";
-        try(PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)){
+        try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, c.getName());
             ps.setString(2, c.getContact());
             ps.executeUpdate();
-            
-            try(ResultSet keys = ps.getGeneratedKeys()){
-                if(keys.next()){
+
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) {
                     Long id = keys.getLong(1);
                     c.setId(id);
                     return id;
                 }
             }
-        }catch(SQLException e){
-            e.printStackTrace();
         }
         return null;
     }
-    
-    public double getCurrentBalance(Long customerId) {
+
+    public double getCurrentBalance(Long customerId) throws SQLException {
         String sql = """
             SELECT COALESCE(
                 (SELECT balance_after FROM utang_ledger
@@ -40,13 +38,11 @@ public class CustomerDAO {
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) return rs.getDouble("balance");
             }
-        } catch (SQLException e) {
-            e.printStackTrace();
         }
         return 0;
     }
-    
-    public List<Customer> findAllWithBalance(){
+
+    public List<Customer> findAllWithBalance() throws SQLException {
         List<Customer> customers = new ArrayList<>();
         String sql = """
             SELECT c.id, c.name, c.contact,
@@ -69,8 +65,6 @@ public class CustomerDAO {
                 c.setBalance(rs.getDouble("balance"));
                 customers.add(c);
             }
-        } catch (SQLException e) {
-            e.printStackTrace();
         }
         return customers;
     }

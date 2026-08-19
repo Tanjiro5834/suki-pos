@@ -6,7 +6,7 @@ import util.DBUtil;
 import model.Product;
 
 public class ProductDAO {
-    public Long save(Product product){
+    public Long save(Product product) throws SQLException {
         String sql = "INSERT INTO product (barcode, name, unit, cost_price, sell_price, stock_qty, low_stock_threshold, is_active) " +
                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -27,13 +27,11 @@ public class ProductDAO {
                     return newId;
                 }
             }
-        } catch (Exception e) {
-            e.printStackTrace();
         }
         return null;
     }
 
-    public boolean update(Product product){
+    public boolean update(Product product) throws SQLException {
         String sql = "UPDATE product SET barcode = ?, name = ?, unit = ?, cost_price = ?, sell_price = ?, " +
                      "stock_qty = ?, low_stock_threshold = ?, is_active = ? WHERE id = ?";
         try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql)) {
@@ -47,15 +45,11 @@ public class ProductDAO {
             ps.setBoolean(8, product.isActive());
             ps.setLong(9, product.getId());
 
-            int rowsAffected = ps.executeUpdate();
-            return rowsAffected > 0;
-        } catch (Exception e) {
-            e.printStackTrace();
+            return ps.executeUpdate() > 0;
         }
-        return false;
     }
 
-    public Product findByBarcode(String barcode){
+    public Product findByBarcode(String barcode) throws SQLException {
         String sql = "SELECT * FROM product WHERE barcode = ?";
         try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql)) {
             ps.setString(1, barcode);
@@ -64,66 +58,37 @@ public class ProductDAO {
                     return mapRow(rs);
                 }
             }
-        } catch (Exception e) {
-            e.printStackTrace();
         }
         return null;
     }
 
-    public List<Product> findAllActive(){
+    public List<Product> findAllActive() throws SQLException {
         List<Product> products = new ArrayList<>();
         String sql = "SELECT * FROM product WHERE is_active = 1";
         try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
-                Product product = new Product(
-                    rs.getLong("id"),
-                    rs.getString("barcode"),
-                    rs.getString("name"),
-                    rs.getString("unit"),
-                    rs.getDouble("cost_price"),
-                    rs.getDouble("sell_price"),
-                    rs.getInt("stock_qty"),
-                    rs.getInt("low_stock_threshold"),
-                    rs.getString("created_at"),
-                    rs.getInt("is_active") == 1
-                );
-                products.add(product);
+                products.add(mapRow(rs));
             }
-        } catch (SQLException e) {
-            e.printStackTrace();
         }
         return products;
     }
 
-    public List<Product> searchByName(String name){
+    public List<Product> searchByName(String name) throws SQLException {
         List<Product> products = new ArrayList<>();
         String sql = "SELECT * FROM product WHERE name LIKE ?";
         try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql)) {
             ps.setString(1, "%" + name + "%");
             try (ResultSet rs = ps.executeQuery()) {
-                while(rs.next()) {
-                    products.add(new Product(
-                        rs.getLong("id"),
-                        rs.getString("barcode"),
-                        rs.getString("name"),
-                        rs.getString("unit"),
-                        rs.getDouble("cost_price"),
-                        rs.getDouble("sell_price"),
-                        rs.getInt("stock_qty"),
-                        rs.getInt("low_stock_threshold"),
-                        rs.getString("created_at"),
-                        rs.getInt("is_active") == 1
-                    ));
+                while (rs.next()) {
+                    products.add(mapRow(rs));
                 }
             }
-        } catch (SQLException e) {
-            e.printStackTrace();
         }
         return products;
     }
 
-    public List<Product> findLowStock(){
+    public List<Product> findLowStock() throws SQLException {
         List<Product> lowStockProducts = new ArrayList<>();
         String sql = "SELECT * FROM product WHERE stock_qty <= low_stock_threshold";
         try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql);
@@ -131,13 +96,11 @@ public class ProductDAO {
             while (rs.next()) {
                 lowStockProducts.add(mapRow(rs));
             }
-        } catch (SQLException e) {
-            e.printStackTrace();
         }
         return lowStockProducts;
     }
 
-    public int decrementStock(Long id, int qty){
+    public int decrementStock(Long id, int qty) throws SQLException {
         String sql = "UPDATE product SET stock_qty = stock_qty - ? " +
                      "WHERE id = ? AND stock_qty >= ?";
         try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql)) {
@@ -146,25 +109,19 @@ public class ProductDAO {
             ps.setInt(3, qty);
 
             return ps.executeUpdate();
-        } catch (SQLException e) {
-            e.printStackTrace();
         }
-        return 0;
     }
 
-    public int restock(Long id, int qty){
+    public int restock(Long id, int qty) throws SQLException {
         String sql = "UPDATE product SET stock_qty = stock_qty + ? WHERE id = ?";
         try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql)) {
             ps.setInt(1, qty);
             ps.setLong(2, id);
 
             return ps.executeUpdate();
-        } catch (SQLException e) {
-            e.printStackTrace();
         }
-        return 0;
     }
-    
+
     private Product mapRow(ResultSet rs) throws SQLException {
         return new Product(
             rs.getLong("id"), 

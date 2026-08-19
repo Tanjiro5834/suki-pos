@@ -10,11 +10,10 @@ public class SaleDAO {
 
     private final ProductDAO productDAO = new ProductDAO();
 
-    public Sale checkout(List<CartItem> cart, String paymentType, Long customerId) {
-        Connection connection = null;
+    public Sale checkout(List<CartItem> cart, String paymentType, Long customerId) throws SQLException {
+        Connection connection = DBUtil.getConnection();
 
         try {
-            connection = DBUtil.getConnection();
             connection.setAutoCommit(false);
 
             double totalAmount = 0.0;
@@ -23,7 +22,7 @@ public class SaleDAO {
             }
 
             String insertSaleSQL = "INSERT INTO sale (customer_id, total_amount, payment_type) VALUES (?, ?, ?)";
-            Long saleId = null;
+            Long saleId;
 
             try (PreparedStatement ps = connection.prepareStatement(insertSaleSQL, Statement.RETURN_GENERATED_KEYS)) {
                 if (customerId != null) {
@@ -33,7 +32,7 @@ public class SaleDAO {
                 }
                 ps.setDouble(2, totalAmount);
                 ps.setString(3, paymentType);
-                
+
                 int rowsAffected = ps.executeUpdate();
                 if (rowsAffected == 0) {
                     throw new SQLException("Failed to create sale header.");
@@ -63,6 +62,9 @@ public class SaleDAO {
                     psItem.setDouble(5, subtotal);
                     psItem.executeUpdate();
 
+                    // decrementStock now throws SQLException directly instead of
+                    // swallowing it and returning 0 — real errors and "insufficient
+                    // stock" no longer look the same to the caller.
                     int updatedRows = productDAO.decrementStock(productId, qty);
                     if (updatedRows == 0) {
                         throw new SQLException("Insufficient stock for product ID: " + productId);
@@ -82,7 +84,7 @@ public class SaleDAO {
                 try (PreparedStatement psLedger = connection.prepareStatement(insertLedgerSQL)) {
                     psLedger.setLong(1, customerId);
                     psLedger.setLong(2, saleId);
-                    psLedger.setDouble(3, totalAmount); 
+                    psLedger.setDouble(3, totalAmount);
                     psLedger.setDouble(4, newBalance);
                     psLedger.executeUpdate();
                 }
@@ -95,24 +97,11 @@ public class SaleDAO {
             return sale;
 
         } catch (SQLException e) {
-            if (connection != null) {
-                try {
-                    connection.rollback();
-                } catch (SQLException ex) {
-                    ex.printStackTrace();
-                }
-            }
-            e.printStackTrace();
-            return null;
+            connection.rollback();
+            throw e; // caller (Service layer) decides how to surface this — UI shouldn't see a silent null
 
         } finally {
-            if (connection != null) {
-                try {
-                    connection.setAutoCommit(true);
-                } catch (SQLException e) {
-                    e.printStackTrace();
-                }
-            }
+            connection.setAutoCommit(true);
         }
     }
 
@@ -126,52 +115,46 @@ public class SaleDAO {
         VALUES (?, NULL, ?, ?, ?)
         """;
 
-        try(PreparedStatement ps = conn.prepareStatement(sql)){
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, customerId);
             ps.setDouble(2, -amount);
             ps.setDouble(3, newBalance);
             ps.setString(4, note);
             ps.executeUpdate();
-        }catch(SQLException e){
-            e.printStackTrace();
         }
+        // no catch — let it propagate. Caller was already declaring `throws SQLException`
+        // and getting nothing out of catching it here except a false "success".
     }
 
-    public double getTodaySalesTotal() {
+    public double getTodaySalesTotal() throws SQLException {
         String sql = "SELECT COALESCE(SUM(total_amount), 0.0) FROM sale WHERE DATE(created_at) = date('now','localtime')";
         try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             if (rs.next()) {
                 return rs.getDouble(1);
             }
-        } catch (SQLException e) {
-            e.printStackTrace();
         }
         return 0.0;
     }
 
-    public double getTodayCashTotal() {
+    public double getTodayCashTotal() throws SQLException {
         String sql = "SELECT COALESCE(SUM(total_amount), 0.0) FROM sale WHERE payment_type = 'CASH' AND DATE(created_at) = date('now','localtime')";
         try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             if (rs.next()) {
                 return rs.getDouble(1);
             }
-        } catch (SQLException e) {
-            e.printStackTrace();
         }
         return 0.0;
     }
 
-    public double getTodayUtangTotal() {
+    public double getTodayUtangTotal() throws SQLException {
         String sql = "SELECT COALESCE(SUM(total_amount), 0.0) FROM sale WHERE payment_type = 'UTANG' AND DATE(created_at) = date('now','localtime')";
         try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
             if (rs.next()) {
                 return rs.getDouble(1);
             }
-        } catch (SQLException e) {
-            e.printStackTrace();
         }
         return 0.0;
     }
