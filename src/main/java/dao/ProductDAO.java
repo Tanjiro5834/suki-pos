@@ -49,6 +49,19 @@ public class ProductDAO {
         }
     }
 
+    public Product findById(Long id) throws SQLException {
+        String sql = "SELECT * FROM product WHERE id = ?";
+        try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql)) {
+            ps.setLong(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapRow(rs);
+                }
+            }
+        }
+        return null;
+    }
+
     public Product findByBarcode(String barcode) throws SQLException {
         String sql = "SELECT * FROM product WHERE barcode = ?";
         try (PreparedStatement ps = DBUtil.getConnection().prepareStatement(sql)) {

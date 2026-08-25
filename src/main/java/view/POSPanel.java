@@ -7,17 +7,23 @@ import dao.CustomerDAO;
 import model.CartItem;
 import model.Customer;
 import model.Product;
+import model.Staff;
 import model.Sale;
 import service.POSService;
+import service.ReceiptService;
 
 import java.awt.*;
+import java.nio.file.Path;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 
 public class POSPanel extends JPanel {
     private final POSService posService = new POSService();
+    private final ReceiptService receiptService = new ReceiptService();
     private final CustomerDAO customerDAO = new CustomerDAO(); // needed for utang customer picker
     private final JTextField barcodeField = new JTextField();
+    private final Staff cashier;
 
     private final DefaultTableModel cartModel = new DefaultTableModel(
         new Object[]{"Product", "Qty", "Price", "Subtotal"}, 0) {
@@ -27,7 +33,8 @@ public class POSPanel extends JPanel {
     private final JTable cartTable = new JTable(cartModel);
     private final JLabel totalLabel = new JLabel("₱0.00", SwingConstants.RIGHT);
 
-    public POSPanel() {
+    public POSPanel(Staff cashier) {
+        this.cashier = cashier;
         setLayout(new BorderLayout(10, 10));
         setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
 
@@ -142,32 +149,6 @@ public class POSPanel extends JPanel {
         refreshCartTable();
     }
 
-    private void handleCheckout(String paymentType) {
-        if (posService.getCart().isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Cart is empty", "Cannot Checkout", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
-        Long customerId = null;
-        if ("UTANG".equals(paymentType)) {
-            customerId = promptForCustomer();
-            if (customerId == null) return; // cancelled
-        }
-
-        try {
-            Sale sale = posService.checkout(paymentType, customerId);
-            JOptionPane.showMessageDialog(this,
-                    "Sale #" + sale.getId() + " complete — ₱" + String.format("%.2f", sale.getTotalAmount()),
-                    "Success", JOptionPane.INFORMATION_MESSAGE);
-            refreshCartTable();
-        } catch (SQLException e) {
-            JOptionPane.showMessageDialog(this, "Checkout failed: " + e.getMessage(),
-                    "Error", JOptionPane.ERROR_MESSAGE);
-        } catch (IllegalStateException | IllegalArgumentException e) {
-            JOptionPane.showMessageDialog(this, e.getMessage(), "Invalid", JOptionPane.WARNING_MESSAGE);
-        }
-    }
-
     private Long promptForCustomer() {
         try {
             List<Customer> customers = customerDAO.findAllWithBalance();
@@ -185,6 +166,48 @@ public class POSPanel extends JPanel {
             JOptionPane.showMessageDialog(this, "Database error: " + e.getMessage(),
                     "Error", JOptionPane.ERROR_MESSAGE);
             return null;
+        }
+    }
+
+    private void handleCheckout(String paymentType) {
+        if (posService.getCart().isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Cart is empty", "Cannot Checkout", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        Long customerId = null;
+        if ("UTANG".equals(paymentType)) {
+            customerId = promptForCustomer();
+            if (customerId == null) return;
+        }
+
+        List<CartItem> soldItems = new ArrayList<>(posService.getCart());
+
+        try {
+            Sale sale = posService.checkout(paymentType, customerId);
+            String receiptText = receiptService.buildReceiptText(sale, soldItems, cashier);
+
+            int choice = JOptionPane.showOptionDialog(this,
+                    "Sale #" + sale.getId() + " complete — ₱" + String.format("%.2f", sale.getTotalAmount()),
+                    "Success", JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE,
+                    null, new Object[]{"Print", "Save to file", "Skip"}, "Skip");
+
+            if (choice == 0) {
+                receiptService.print(receiptText);
+            } else if (choice == 1) {
+                Path saved = receiptService.saveToFile(receiptText, sale);
+                JOptionPane.showMessageDialog(this, "Saved to " + saved.toAbsolutePath());
+            }
+
+            refreshCartTable();
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(this, "Checkout failed: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            JOptionPane.showMessageDialog(this, e.getMessage(), "Invalid", JOptionPane.WARNING_MESSAGE);
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Receipt failed: " + e.getMessage(),
+                    "Receipt Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 }

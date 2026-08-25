@@ -54,6 +54,16 @@ CREATE TABLE IF NOT EXISTS utang_ledger (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS staff (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    pin_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'CASHIER',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
+
 CREATE INDEX IF NOT EXISTS idx_sale_item_sale ON sale_item(sale_id);
 CREATE INDEX IF NOT EXISTS idx_utang_customer ON utang_ledger(customer_id);
 CREATE INDEX IF NOT EXISTS idx_product_barcode ON product(barcode);

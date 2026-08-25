@@ -9,10 +9,14 @@ import dao.ProductDAO;
 import dao.SaleDAO;
 import model.Product;
 
+import service.ExportService;
+import java.nio.file.Path;
+
 public class SummaryPanel extends JPanel {
 
     private final SaleDAO saleDAO = new SaleDAO();
     private final ProductDAO productDAO = new ProductDAO();
+    private final ExportService exportService = new ExportService();
 
     private final JLabel salesValue = new JLabel("₱0.00");
     private final JLabel cashValue = new JLabel("₱0.00");
@@ -34,7 +38,12 @@ public class SummaryPanel extends JPanel {
 
         JButton refreshBtn = new JButton("Refresh");
         refreshBtn.addActionListener(e -> refresh());
+
+        JButton exportBtn = new JButton("Export Backup (CSV)");
+        exportBtn.addActionListener(e -> handleExport());
+
         JPanel topBar = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        topBar.add(exportBtn);
         topBar.add(refreshBtn);
 
         add(topBar, BorderLayout.PAGE_START);
@@ -78,5 +87,16 @@ public class SummaryPanel extends JPanel {
         card.add(titleLabel, BorderLayout.NORTH);
         card.add(valueLabel, BorderLayout.CENTER);
         return card;
+    }
+
+    private void handleExport() {
+        try {
+            Path dir = exportService.exportAll();
+            JOptionPane.showMessageDialog(this, "Backup saved to " + dir.toAbsolutePath(),
+                    "Export Complete", JOptionPane.INFORMATION_MESSAGE);
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Export failed: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        }
     }
 }
